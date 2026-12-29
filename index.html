@@ -9,6 +9,10 @@
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#141a30;color:#fff;font-family:system-ui,Segoe UI,Arial,sans-serif;touch-action:none}
 canvas{display:block}
 #power{position:fixed;left:16px;top:calc(52px + env(safe-area-inset-top,0px));font-weight:800;text-shadow:0 2px 6px #000;pointer-events:none;white-space:pre-wrap;max-width:70%}
+#toast{z-index:3;position:fixed;left:0;right:0;top:24%;text-align:center;font-weight:800;font-size:19px;text-shadow:0 2px 8px #000;pointer-events:none}
+#board{position:fixed;right:14px;bottom:calc(20px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:#000a}
+#menu{z-index:2}#bank{white-space:pre;margin-bottom:10px;font-weight:800}#shop{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:12px}
+#shop button{padding:9px 12px;background:#ffffff22}#shop button.on{background:#1b9bc0}#cont{width:min(340px,100%);padding:14px;margin-bottom:10px;background:#1f9d57}#cont[hidden]{display:none}
 #hud{white-space:pre;position:fixed;top:0;left:0;right:0;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 0;display:flex;justify-content:space-between;font-weight:800;font-size:22px;text-shadow:0 2px 8px #000;pointer-events:none;font-variant-numeric:tabular-nums}
 #coins{color:#ffd05a}
 button{font:inherit;font-weight:800;color:#fff;border:0;cursor:pointer;border-radius:14px}
@@ -21,8 +25,8 @@ p{color:#cbd8ea;margin:14px 0 20px}
 </head>
 <body>
 <div id="hud"><div id="score">0 m</div><div id="coins">● 0</div></div>
-<div id="power"></div><button id="pause" aria-label="Pause">Ⅱ</button>
-<div id="menu"><h1 id="title">Neon Rail Rush</h1><p id="msg">Swipe or use arrow keys: left, right, jump, slide. Run up a yellow ramp to ride on the train roofs.</p><button id="play">Start run</button></div>
+<div id="power"></div><div id="toast"></div><button id="board" aria-label="Use hoverboard"></button><button id="pause" aria-label="Pause">Ⅱ</button>
+<div id="menu"><h1 id="title">Neon Rail Rush</h1><p id="msg">Swipe or use arrow keys: left, right, jump, slide. Run up a yellow ramp to ride on the train roofs.</p><div id="bank"></div><div id="shop"></div><button id="cont" hidden>Continue</button><button id="play">Start run</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (()=>{
@@ -123,7 +127,7 @@ function pose(h,phase,run,air,sl){
  h.body.rotation.x=sl?1.15:-.18*run;h.body.rotation.y=sl?0:Math.sin(phase)*.05*run;
  h.body.position.set(0,sl?-.35:Math.abs(Math.sin(phase))*.035*run,sl?-.3:0);
 }
-let hist=[],copZ=2.7,onGround=true,camY=0,mag=0,star=0,fly=0,ghost=0,rows=0,jbuf=0,coy=0,avg=.016,low=false;
+let hist=[],copZ=2.7,onGround=true,camY=0,mag=0,star=0,fly=0,ghost=0,rows=0,jbuf=0,coy=0,avg=.016,low=false,bt=0,tick=0;
 
 // obstacles
 const glass=mat(0x0d1a2a,.08,.9),red=mat(0xd23b32,.5,.3),white=mat(0xeeeeee,.5),yellow=mat(0xf2b417,.5,.4),wheel=mat(0x15161a,.5,.8);
@@ -146,14 +150,20 @@ function beep(f,d=.07){try{actx=actx||new(window.AudioContext||window.webkitAudi
 function add(o,type,l,z,h){o.position.set(l*LW,h,z);scene.add(o);items.push({o,type,l})}
 let rampT;
 function addRamp(){const g=items[items.length-1];g.ramp=true;if(!rampT){rampT=new T.Group();box(2,.16,6.05,yellow,0,1.68,7,rampT).rotation.x=.6;for(let z=5;z<9.4;z+=.8)box(1.9,.06,.12,dark,0,3.4*(9.5-z)/5+.12,z,rampT)}g.o.add(rampT.clone())}
-function addPower(l){const type=['magnet','star','rocket'][(rows/3|0)%3],g=new T.Group();
- if(type==='magnet'){const m=mat(0xe0232c,.3,.6,{emissive:0x500000});mesh(new T.TorusGeometry(.4,.15,12,24,Math.PI),m,0,0,0,g);for(const x of [-.4,.4]){box(.3,.3,.3,m,x,-.15,0,g);box(.3,.18,.3,white,x,-.39,0,g)}}
- else if(type==='star'){const s=new T.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2,r=i%2?.27:.65;s[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r)}mesh(new T.ExtrudeGeometry(s,{depth:.18,bevelEnabled:false}),mat(0xffe23a,.25,.7,{emissive:0x806000}),0,0,0,g)}
- else{cyl(.24,.24,.8,white,0,0,0,g);cyl(0,.24,.4,red,0,.6,0,g);for(const x of [-.28,.28])box(.18,.35,.08,red,x,-.3,0,g);cyl(.18,0,.4,glow(0xff9a20),0,-.6,0,g)}
- add(g,type,l,-88,1.3)}
+const powers={},types=['magnet','gift','star','board','rocket','gift','key'];
+function buildPower(type){const g=new T.Group(),gm=mat(0xffc62e,.25,.9,{emissive:0x604000}),cy=mat(0x20e0ff,.3,.5,{emissive:0x0a5060});
+ if(type==='magnet'){mesh(new T.TorusGeometry(.4,.15,12,24,Math.PI),red,0,0,0,g);for(const x of [-.4,.4]){box(.3,.3,.3,red,x,-.15,0,g);box(.3,.18,.3,white,x,-.39,0,g)}}
+ else if(type==='star'){const q=new T.Shape();for(let n=0;n<10;n++){const a=n*Math.PI/5+Math.PI/2,r=n%2?.27:.65;q[n?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r)}mesh(new T.ExtrudeGeometry(q,{depth:.18,bevelEnabled:false}),gm,0,0,0,g)}
+ else if(type==='rocket'){cyl(.24,.24,.8,white,0,0,0,g);cyl(0,.24,.4,red,0,.6,0,g);for(const x of [-.28,.28])box(.18,.35,.08,red,x,-.3,0,g)}
+ else if(type==='gift'){box(.8,.7,.8,mat(0x9b35d6,.4,.3,{emissive:0x2a0840}),0,0,0,g);box(.84,.74,.16,gm,0,0,0,g);box(.16,.74,.84,gm,0,0,0,g);for(const x of [-.17,.17])mesh(new T.TorusGeometry(.16,.06,8,16),gm,x,.48,0,g)}
+ else if(type==='board'){box(1.2,.14,.45,cy,0,0,0,g).rotation.z=.35}
+ else{mesh(new T.TorusGeometry(.24,.09,10,20),gm,0,.35,0,g);box(.14,.65,.14,gm,0,-.2,0,g);box(.3,.12,.12,gm,.18,-.45,0,g)}
+ return g}
+function addPower(l){const type=types[(rows/3|0)%types.length];add((powers[type]||(powers[type]=buildPower(type))).clone(),type,l,-88,1.3)}
 const level=()=>1+(score/500|0);
 function coin(l,z,h){add(new T.Mesh(coinGeo,gold),'coin',l,z,h)}
 function spawn(){const lv=level(),l=(R()*3|0)-1,o1=(l+2)%3-1;if(++rows%3===2)addPower(o1);
+ if(rows>2&&R()<.22){add(makeObstacle('train'),'train',l,-160,0);const it=items[items.length-1];it.k=1.6;for(const x of [-.65,.65])ball(.24,lamp,x,1,4.55,it.o);ball(.22,glow(0xff2211),0,3.65,4,it.o);say('⚠ Train aa rahi hai: '+['baayein','beech','daayein'][l+1]);beep(220,.5);return}
  if(R()<.55){
   if(R()<Math.max(.55,.85-lv*.04)){
    // roof route: ramp, then a chain of 3 to 6 carriages
@@ -168,9 +178,9 @@ function spawn(){const lv=level(),l=(R()*3|0)-1,o1=(l+2)%3-1;if(++rows%3===2)add
   if(lv>=3&&R()<Math.min(.8,lv*.12)){const b=R()<.5?'barrier':'overhead';add(makeObstacle(b),b,o1,-100,0)}
   for(let c=0;c<5;c++)coin(o1,-94-c*1.6,1.1);
  }}
-function start(){items.forEach(i=>scene.remove(i.o));items=[];score=coins=lane=px=y=vy=slide=0;speed=14;gap=0;onGround=true;camY=0;mag=star=fly=ghost=rows=jbuf=coy=0;cop.root.visible=true;hist=[];copZ=2.7;t=0;setTheme(0);scenery.forEach(e=>e.sets.forEach((q,k)=>q.visible=k===0));mode='run';$('menu').style.display='none';beep(500)}
+function start(){items.forEach(i=>scene.remove(i.o));items=[];score=coins=lane=px=y=vy=slide=0;speed=14;gap=0;onGround=true;camY=0;mag=star=fly=ghost=rows=jbuf=coy=0;cop.root.visible=true;hist=[];copZ=2.7;t=0;setTheme(0);scenery.forEach(e=>e.sets.forEach((q,k)=>q.visible=k===0));mode='run';bt=0;$('cont').hidden=true;$('menu').style.display='none';beep(500)}
 function end(){mode='over';beep(90,.4);let best=0;try{best=+localStorage.getItem('nrr-best')||0;localStorage.setItem('nrr-best',Math.max(best,score|0))}catch(e){}
- $('title').textContent=cop.root.visible?'Caught by police':'Run over';$('msg').textContent=`Score ${score|0}, coins ${coins}, best ${Math.max(best,score|0)}`;$('play').textContent='Run again';setTimeout(()=>$('menu').style.display='flex',1100)}
+ $('title').textContent=cop.root.visible?'Caught by police':'Run over';$('msg').textContent=`Score ${score|0}, coins ${coins}, best ${Math.max(best,score|0)}`;$('play').textContent='Run again';save();refresh();setTimeout(()=>$('menu').style.display='flex',1100)}
 function setTheme(n){theme=n}
 function act(a){if(mode!=='run')return;if(a==='l'&&lane>-1)lane--;if(a==='r'&&lane<1)lane++;if(a==='u')jbuf=.2;if(a==='d'){slide=.7;if(!onGround)vy=-14;beep(240)}}
 function pause(){if(mode==='run'){mode='pause';$('pause').textContent='▶'}else if(mode==='pause'){mode='run';$('pause').textContent='Ⅱ'}}
@@ -182,6 +192,37 @@ el.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY});
 el.addEventListener('pointermove',e=>{if(sx===null)return;const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<28)return;act(Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy<0?'u':'d'));sx=null});
 
 el.addEventListener('pointerup',()=>{if(sx!==null){act('u');sx=null}});
+// saved progress, characters, board, keys and gifts
+const chars=[{n:'Ali',price:0,c:[0xe8502f,0x273a5e,0xc98f6a,0x17100d]},{n:'Sara',price:200,c:[0xe0408a,0x2b2b55,0xe0a882,0x3a1f12]},{n:'Ninja',price:500,c:[0x101218,0x181a22,0xb9805c,0x101010]},{n:'Robo',price:1000,c:[0x9fb4c8,0x55687c,0xc8d4e0,0x20e0ff]}];
+let S={bank:0,keys:1,boards:2,own:[0],sel:0};
+try{Object.assign(S,JSON.parse(localStorage.getItem('nrr-save'))||{})}catch(e){}
+function save(){try{localStorage.setItem('nrr-save',JSON.stringify(S))}catch(e){}}
+const my=[me.legs[0][0].children[1].material.clone(),null,skin.clone(),hair.clone()];
+const shirtM=me.arms[0][0].children[1].material,pantsM=me.legs[0][0].children[1].material;
+my[0]=shirtM;my[1]=pantsM;
+me.body.traverse(o=>{if(o.material===skin)o.material=my[2];if(o.material===hair)o.material=my[3]});
+const tail=ball(.11,my[3],0,1.98,.24,me.body);tail.scale.y=2;
+const deck=box(.62,.08,1.35,mat(0x20e0ff,.3,.5,{emissive:0x0a6070}),0,-.05,0,me.root);
+function wear(){const c=chars[S.sel];my.forEach((m,n)=>m.color.set(c.c[n]));tail.visible=c.n==='Sara';my[0].metalness=my[2].metalness=c.n==='Robo'?.8:0}
+let msgT;function say(m){$('toast').textContent=m;clearTimeout(msgT);msgT=setTimeout(()=>$('toast').textContent='',2200)}
+function refresh(){wear();$('bank').textContent='Bank ● '+S.bank+'   🔑 '+S.keys+'   🛹 '+S.boards;$('board').textContent='🛹 '+S.boards;
+ $('shop').replaceChildren(...chars.map((c,n)=>{const b=document.createElement('button');b.textContent=c.n+(S.own.includes(n)?'':' ●'+c.price);b.className=n===S.sel?'on':'';
+  b.onclick=()=>{if(!S.own.includes(n)){if(S.bank<c.price)return say('Coins kam hain');S.bank-=c.price;S.own.push(n)}S.sel=n;save();refresh()};return b}))}
+function reward(type){
+ if(type==='gift'){const locked=chars.map((c,n)=>n).filter(n=>!S.own.includes(n)),r=R();
+  if(r<.08&&locked.length){S.own.push(locked[0]);say('🎁 Naya character: '+chars[locked[0]].n)}
+  else if(r<.5){const c=50+(R()*6|0)*50;S.bank+=c;coins+=c;say('🎁 '+c+' coins')}
+  else{type=['key','board','magnet','star','rocket'][R()*5|0];say('🎁 Inaam: '+type);reward(type)}}
+ if(type==='magnet')mag=9;if(type==='star')star=10;if(type==='rocket'){fly=6;ghost=7.6}
+ if(type==='key')S.keys++;if(type==='board')S.boards++;
+ save();refresh()}
+function useBoard(){if(mode!=='run'||bt>0||S.boards<1)return;S.boards--;bt=15;beep(900,.2);save();refresh()}
+$('board').onclick=useBoard;addEventListener('keydown',e=>{if(e.key==='h')useBoard()});
+$('cont').onclick=()=>{if(mode!=='over'||S.keys<1)return;S.keys--;save();refresh();
+ items=items.filter(i=>{const z=i.o.position.z,keep=z<-30||z>14;if(!keep)scene.remove(i.o);return keep});
+ y=vy=0;ghost=2.5;t=Math.max(t,3);hist=[];mode='run';$('menu').style.display='none'};
+const endBase=end;end=()=>{endBase();$('cont').hidden=S.keys<1;$('cont').textContent='Continue (🔑 1)'};
+refresh();
 // prepare all scenery and obstacles up front so nothing stalls mid-run
 const warm=['train','barrier','overhead'].map(k=>{const o=makeObstacle(k);scene.add(o);return o});
 scenery.forEach(e=>e.sets.forEach(q=>q.visible=true));renderer.compile(scene,cam);
@@ -191,32 +232,34 @@ const clock=new T.Clock(),tmp=new T.Color();let fade=0;
 function frame(){requestAnimationFrame(frame);const raw=Math.min(clock.getDelta(),.1);sdt+=(raw-sdt)*.12;const dt=Math.min(sdt,.033);
  if(mode==='run'&&!low){avg=avg*.97+raw*.03;if(avg>.028){low=true;renderer.setPixelRatio(Math.min(devicePixelRatio,1.15));resize()}}
  if(mode==='run'){
-  t+=dt;speed+=(Math.min(38,14+score*.007)-speed)*Math.min(1,dt*.5);const d=speed*dt,mult=star>0?2:1;score+=d*mult;mag-=dt;star-=dt;fly-=dt;ghost-=dt;
+  t+=dt;speed+=(Math.min(38,14+score*.007)-speed)*Math.min(1,dt*.5);const d=speed*dt,mult=star>0?2:1;score+=d*mult;mag-=dt;star-=dt;fly-=dt;ghost-=dt;bt-=dt;
   const n=(score/350|0)%themes.length;if(n!==theme){setTheme(n);fade=4}
   gap-=d;if(gap<=0){gap=Math.max(8,26-level()*2.5)+speed*.6+R()*6;spawn()}
   gravel.offset.y=(gravel.offset.y+d*53/300)%1;
   for(const s of scroll){s.o.position.z+=d;if(s.o.position.z>14){s.o.position.z-=s.len;if(s.sets)s.sets.forEach((q,k)=>q.visible=k===theme)}}
   px+=(lane*LW-px)*(1-Math.exp(-dt*13));
-  let floor=0;for(const i of items){if(i.type!=='train'||Math.abs(px-i.o.position.x)>=1.2)continue;const u=-(i.o.position.z+d),h=Math.abs(u)<=4.7?3.4:i.ramp&&u>4.7&&u<9.6?3.4*(9.6-u)/4.9:0;if(h-y<1.7)floor=Math.max(floor,h)}
+  let floor=0;for(const i of items){if(i.type!=='train'||Math.abs(px-i.o.position.x)>=1.2)continue;const u=-(i.o.position.z+d*(i.k||1)),h=Math.abs(u)<=4.7?3.4:i.ramp&&u>4.7&&u<9.6?3.4*(9.6-u)/4.9:0;if(h-y<1.7)floor=Math.max(floor,h)}
   if(fly>0){y+=(8-y)*Math.min(1,dt*4);vy=0;onGround=false}else{coy=onGround?.15:coy-dt;jbuf-=dt;if(jbuf>0&&coy>0){vy=10.5;slide=0;coy=jbuf=0;beep(650)}vy-=26*dt;y+=vy*dt;if(y<=floor){y=floor;vy=0}onGround=y<=floor+.02}
   slide=Math.max(0,slide-dt);
-  for(const i of items){const p=i.o.position;p.z+=d;
+  for(const i of items){const p=i.o.position;p.z+=d*(i.k||1);
    const near=Math.abs(px-p.x)<1.2;
    if(i.type!=='train'&&i.type!=='barrier'&&i.type!=='overhead'){i.o.rotation.y+=dt*(i.type==='coin'?5:2);
     if(i.type==='coin'&&mag>0&&p.z>-22&&p.z<3){const k=Math.min(1,dt*12);p.x+=(px-p.x)*k;p.y+=(y+1.1-p.y)*k;p.z-=p.z*k}
     if(Math.abs(px-p.x)<1.2&&Math.abs(p.z)<1&&Math.abs(y+1.1-p.y)<1.5){i.gone=true;
-     if(i.type==='coin'){coins++;score+=25*mult;beep(1100)}else{beep(1500,.25);if(i.type==='magnet')mag=9;if(i.type==='star')star=10;if(i.type==='rocket'){fly=6;ghost=7.6}}}}
-   else if(ghost<=0&&near&&Math.abs(p.z)<(i.type==='train'?4.7:Math.max(.4,d*.55))){const safe=i.type==='train'?y>1.7:i.type==='barrier'?y>.9:y>2.7||(slide>0&&y<.3);if(!safe&&mode==='run')end()}
+     if(i.type==='coin'){coins++;S.bank++;score+=25*mult;beep(1100)}else{beep(1500,.25);reward(i.type)}}}
+   else if(ghost<=0&&near&&Math.abs(p.z)<(i.type==='train'?4.7:Math.max(.4,d*.55))){const safe=i.type==='train'?y>1.7:i.type==='barrier'?y>.9:y>2.7||(slide>0&&y<.3);if(!safe&&mode==='run'){if(bt>0){bt=0;ghost=1.6;say('Board toot gaya, aap bach gaye');beep(160,.3)}else end()}}
    if(p.z>14)i.gone=true}
   items=items.filter(i=>{if(i.gone)scene.remove(i.o);return!i.gone});
   if(fly>5.9&&!items.some(i=>i.sky))for(let n=0;n<40;n++){const m=new T.Mesh(coinGeo,gold);add(m,'coin',Math.round(Math.sin(n/6)),-14-n*2.6,9.1);items[items.length-1].sky=true}
-  $('score').textContent=(score|0)+' m  |  '+(speed*3.6|0)+' km/h  |  Level '+level();$('coins').textContent='● '+coins;
-  $('power').textContent=[[mag,'🧲 Magnet'],[star,'⭐ 2x score'],[fly,'🚀 Flying']].filter(a=>a[0]>0).map(a=>a[1]+' '+Math.ceil(a[0])+'s').join('   ');
+  if(++tick%6===0)$('score').textContent=(score|0)+' m  |  '+(speed*3.6|0)+' km/h  |  Level '+level();$('coins').textContent='● '+coins;
+  if(tick%6===0)$('power').textContent=[[mag,'🧲 Magnet'],[star,'⭐ 2x score'],[fly,'🚀 Flying'],[bt,'🛹 Board']].filter(a=>a[0]>0).map(a=>a[1]+' '+Math.ceil(a[0])+'s').join('   ');
  }
  if(fade>0&&mode!=='pause'){fade-=dt;const th=themes[theme],k=Math.min(1,dt*1.6);
   cur.forEach((c,i)=>c.lerp(tmp.set(th.sky[i]),k));scene.fog.color.lerp(tmp.set(th.fog),k);groundMat.color.lerp(tmp.set(th.ground),k);sun.intensity+=(th.sun-sun.intensity)*k;paintSky()}
  const phase=t*(9+speed*.2),running=mode==='run'||mode==='pause',air=!onGround,sl=slide>0&&!air;
  pose(me,phase,running?1:0,air,sl);
+ if(bt>0&&!sl){me.legs.forEach(([a,b],n)=>{a.rotation.x=n?.35:-.25;b.rotation.x=-.45});me.body.rotation.y=.6;me.body.position.y=-.05}
+ deck.visible=bt>0;me.root.rotation.y=mode==='menu'?Math.PI:0;
  if(mode==='over')me.body.rotation.x+=(-1.25-me.body.rotation.x)*.9;
  me.root.position.set(px,y+.1,0);me.root.rotation.z=(px-lane*LW)*.08;
  // police repeats your moves a moment later, so he clears the same obstacles
